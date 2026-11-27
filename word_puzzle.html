@@ -1,0 +1,2052 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Word Puzzle — Giải Đố Tìm Từ</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #f4f7fb;
+      color: #1e293b;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+    }
+
+    /* Square responsive puzzle board with touch drag lock */
+    .board-stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Exact-aligned SVG overlay underneath letters */
+    .board-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .board-grid {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      width: 100%;
+      height: 100%;
+    }
+
+    .grid-cell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+      color: #1e293b;
+      cursor: pointer;
+      position: relative;
+      border-radius: 6px;
+      transition: transform 0.1s ease, color 0.12s ease;
+    }
+
+    .grid-cell:hover {
+      background-color: rgba(59, 130, 246, 0.06);
+    }
+
+    .grid-cell.anchor-cell {
+      color: #1d4ed8;
+      font-weight: 700;
+    }
+
+    /* Gentle hint pulse ring on starting letter */
+    .grid-cell.hint-pulse::after {
+      content: '';
+      position: absolute;
+      inset: 8%;
+      border-radius: 9999px;
+      border: 2.5px solid #3b82f6;
+      background-color: rgba(59, 130, 246, 0.18);
+      animation: gentleHintPulse 0.85s ease-in-out 3;
+      pointer-events: none;
+    }
+
+    @keyframes gentleHintPulse {
+      0%, 100% {
+        transform: scale(0.92);
+        opacity: 0.95;
+      }
+      50% {
+        transform: scale(1.16);
+        opacity: 0.45;
+      }
+    }
+
+    /* Subtle entrance animation for modals & toast */
+    @keyframes fadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .animate-fade-up {
+      animation: fadeSlideUp 0.2s ease forwards;
+    }
+
+    /* Thin minimalist scrollbar for leaderboard lists */
+    .thin-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .thin-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background-color: #cbd5e1;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="antialiased">
+
+  <!-- Main Centered Minimalist Container -->
+  <div class="max-w-[980px] mx-auto px-3 sm:px-5 py-4 sm:py-7">
+
+    <!-- Compact Top Header -->
+    <header class="bg-white border border-[#e2e8f0] rounded-2xl px-3.5 sm:px-5 py-3 mb-4 sm:mb-5 flex flex-wrap items-center justify-between gap-2.5 shadow-xs">
+      <!-- Brand + Timer + Progress -->
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <h1 class="text-base sm:text-xl font-bold tracking-tight text-[#1e293b]">
+          Word Puzzle
+        </h1>
+
+        <div class="flex items-center gap-1.5 sm:gap-2">
+          <!-- Timer Pill -->
+          <span id="timer-badge"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#f8fafc] text-[#334155] border border-[#e2e8f0] tabular-nums"
+                title="Thời gian chơi">
+            <svg class="w-3.5 h-3.5 text-[#64748b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <polyline points="12 7 12 12 15 14"></polyline>
+            </svg>
+            <span id="timer-display">00:00</span>
+          </span>
+
+          <!-- Progress Pill -->
+          <span id="progress-badge"
+                class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-[#eff6ff] text-[#2563eb] border border-[#dbeafe] tabular-nums">
+            0/8 từ
+          </span>
+        </div>
+      </div>
+
+      <!-- Right Controls: Player Badge + Sound Toggle + Share -->
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <!-- Player Name Badge (Click to rename anytime) -->
+        <button id="btn-player-profile" type="button"
+                class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-[#1e293b] bg-[#f8fafc] border border-[#e2e8f0] hover:bg-[#eff6ff] hover:border-[#bfdbfe] transition cursor-pointer max-w-[165px] sm:max-w-[200px]"
+                title="Bấm để đổi tên hiển thị">
+          <span id="player-avatar-display" class="text-sm leading-none shrink-0">🧩</span>
+          <span id="player-name-display" class="truncate">Đặt tên</span>
+          <svg class="w-3.5 h-3.5 text-[#64748b] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+          </svg>
+        </button>
+
+        <!-- Compact Sound Toggle -->
+        <button id="btn-sound-toggle" type="button"
+                class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl border border-[#e2e8f0] bg-white text-[#475569] hover:bg-[#f8fafc] hover:text-[#1e293b] inline-flex items-center justify-center transition cursor-pointer shrink-0"
+                title="Bật / Tắt âm thanh"
+                aria-label="Bật hoặc tắt âm thanh">
+          <!-- Sound ON icon -->
+          <svg id="icon-sound-on" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <!-- Sound OFF icon -->
+          <svg id="icon-sound-off" class="w-4 h-4 hidden text-[#94a3b8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+
+        <!-- Share Link Button -->
+        <button id="btn-share-link" type="button"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-white bg-[#3b82f6] hover:bg-[#2563eb] active:scale-[0.98] transition cursor-pointer shrink-0">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="18" cy="5" r="3"></circle>
+            <circle cx="6" cy="12" r="3"></circle>
+            <circle cx="18" cy="19" r="3"></circle>
+            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+          </svg>
+          <span>Chia sẻ</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 2-Column Balanced Responsive Layout -->
+    <main class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_328px] gap-4 sm:gap-5 items-start">
+
+      <!-- Left Column: Puzzle Grid Card + 3 Action Buttons Below -->
+      <section class="flex flex-col gap-3">
+        <div class="bg-white border border-[#e2e8f0] rounded-2xl p-2.5 sm:p-5 shadow-xs">
+          <div id="board-stage" class="board-stage" aria-label="Lưới chữ tìm từ">
+            <!-- Rounded pastel pills underneath letters -->
+            <svg id="board-svg" class="board-svg" preserveAspectRatio="none"></svg>
+            <!-- Letter cells -->
+            <div id="board-grid" class="board-grid"></div>
+          </div>
+
+          <!-- Subtle status footer inside grid card -->
+          <div class="mt-3 pt-2.5 border-t border-[#f1f5f9] flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748b]">
+            <span id="selection-status" class="truncate">Kéo chọn hoặc bấm chữ đầu và chữ cuối</span>
+            <div class="flex items-center gap-2 shrink-0">
+              <span id="hints-used-label" class="text-[#64748b]">Gợi ý: 0</span>
+              <span class="text-[#cbd5e1]">•</span>
+              <span id="grid-size-label" class="font-medium text-[#94a3b8]">14 × 14</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3 Compact Action Buttons Beneath the Grid -->
+        <div class="grid grid-cols-3 gap-2.5">
+          <button id="btn-hint" type="button"
+                  class="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-[#1e293b] bg-white border border-[#e2e8f0] hover:bg-[#f8fafc] hover:border-[#cbd5e1] active:scale-[0.98] transition cursor-pointer shadow-xs">
+            <svg class="w-4 h-4 text-[#3b82f6]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 18h6"></path>
+              <path d="M10 22h4"></path>
+              <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"></path>
+            </svg>
+            <span>Gợi ý</span>
+          </button>
+
+          <button id="btn-edit-words" type="button"
+                  class="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-[#1e293b] bg-white border border-[#e2e8f0] hover:bg-[#f8fafc] hover:border-[#cbd5e1] active:scale-[0.98] transition cursor-pointer shadow-xs">
+            <svg class="w-4 h-4 text-[#64748b]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+            </svg>
+            <span>Đổi từ</span>
+          </button>
+
+          <button id="btn-new-puzzle" type="button"
+                  class="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-medium text-white bg-[#3b82f6] hover:bg-[#2563eb] active:scale-[0.98] transition cursor-pointer shadow-xs">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+            <span>Chơi lại</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Right Column: Word List Card (Top) + Online Leaderboard Card (Bottom) -->
+      <aside class="flex flex-col gap-4">
+
+        <!-- Card 1: Word List -->
+        <div class="bg-white border border-[#e2e8f0] rounded-2xl p-4 shadow-xs">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+              <h2 class="text-sm font-bold text-[#1e293b]">Từ cần tìm</h2>
+              <span id="mode-tag"
+                    class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#f1f5f9] text-[#475569]">
+                Bộ chuẩn
+              </span>
+            </div>
+            <span id="remaining-count" class="text-xs font-medium text-[#64748b]">Còn 8 từ</span>
+          </div>
+
+          <ul id="word-list" class="grid grid-cols-2 gap-2"></ul>
+        </div>
+
+        <!-- Card 2: Real-time Online Leaderboard -->
+        <div class="bg-white border border-[#e2e8f0] rounded-2xl p-4 shadow-xs flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <h2 class="text-sm font-bold text-[#1e293b]">Bảng xếp hạng</h2>
+              <span id="leaderboard-sync-badge"
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#f0fdf4] text-[#15803d] border border-[#bbf7d0]">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#22c55e]"></span>
+                Trực tuyến
+              </span>
+            </div>
+          </div>
+
+          <!-- Fair Mode Filter Tabs -->
+          <div class="grid grid-cols-2 p-1 rounded-xl bg-[#f1f5f9] text-xs font-semibold">
+            <button id="tab-lb-standard" type="button"
+                    class="py-1.5 px-2 rounded-lg bg-white text-[#1e293b] shadow-2xs transition cursor-pointer">
+              Bộ chuẩn (8 từ)
+            </button>
+            <button id="tab-lb-custom" type="button"
+                    class="py-1.5 px-2 rounded-lg text-[#64748b] hover:text-[#1e293b] transition cursor-pointer">
+              Bộ tùy chỉnh
+            </button>
+          </div>
+
+          <!-- Leaderboard Preview List (Top 5) -->
+          <div id="leaderboard-list" class="flex flex-col gap-1.5 min-h-[120px]">
+            <div class="py-8 text-center text-xs text-[#94a3b8]">Đang tải bảng xếp hạng...</div>
+          </div>
+
+          <!-- View Full Top 20 Button -->
+          <button id="btn-open-top20" type="button"
+                  class="hidden w-full py-2 rounded-xl text-xs font-semibold text-[#2563eb] bg-[#eff6ff] hover:bg-[#dbeafe] transition cursor-pointer">
+            Xem toàn bộ Top 20
+          </button>
+        </div>
+
+      </aside>
+    </main>
+  </div>
+
+  <!-- =====================================================================
+       MODAL 1: WELCOME / SET PLAYER NAME & EMOJI
+  ===================================================================== -->
+  <div id="name-modal"
+       class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0f172a]/35 backdrop-blur-[2px]"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="name-modal-title">
+    <div class="bg-white border border-[#e2e8f0] rounded-2xl w-full max-w-sm p-5 shadow-lg animate-fade-up">
+      <div class="flex items-center justify-between mb-1.5">
+        <h3 id="name-modal-title" class="text-base font-bold text-[#1e293b]">
+          Chào mừng đến Word Puzzle
+        </h3>
+        <button id="btn-name-close" type="button"
+                class="hidden w-8 h-8 rounded-lg text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#1e293b] inline-flex items-center justify-center transition cursor-pointer"
+                aria-label="Đóng">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <p id="name-modal-desc" class="text-xs text-[#64748b] mb-4 leading-relaxed">
+        Nhập tên hiển thị của bạn để lưu thành tích và đua top trên bảng xếp hạng.
+      </p>
+
+      <!-- Emoji Avatar Picker -->
+      <div class="mb-3.5">
+        <label class="block text-xs font-semibold text-[#475569] mb-1.5">Biểu tượng đại diện</label>
+        <div id="emoji-picker" class="grid grid-cols-8 gap-1.5"></div>
+      </div>
+
+      <!-- Name Input -->
+      <div class="mb-1.5">
+        <label for="player-name-input" class="block text-xs font-semibold text-[#475569] mb-1.5">
+          Tên người chơi (tối đa 20 ký tự)
+        </label>
+        <input id="player-name-input"
+               type="text"
+               maxlength="20"
+               autocomplete="nickname"
+               placeholder="Ví dụ: Minh Anh"
+               class="w-full rounded-xl border border-[#cbd5e1] bg-[#f8fafc] px-3.5 py-2.5 text-sm font-medium text-[#1e293b] focus:outline-none focus:bg-white focus:border-[#3b82f6] focus:ring-2 focus:ring-[#3b82f6]/20 transition" />
+      </div>
+
+      <p id="name-modal-error" class="hidden mb-2 text-xs font-medium text-[#dc2626]"></p>
+
+      <button id="btn-name-submit" type="button"
+              class="mt-3 w-full py-2.5 rounded-xl text-sm font-semibold text-white bg-[#3b82f6] hover:bg-[#2563eb] active:scale-[0.99] transition cursor-pointer">
+        Bắt đầu chơi
+      </button>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL 2: EDIT CUSTOM WORDS ("Đổi từ")
+  ===================================================================== -->
+  <div id="edit-modal"
+       class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0f172a]/35 backdrop-blur-[2px]"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="edit-modal-title">
+    <div class="bg-white border border-[#e2e8f0] rounded-2xl w-full max-w-md p-5 shadow-lg animate-fade-up">
+      <div class="flex items-center justify-between mb-2">
+        <h3 id="edit-modal-title" class="text-base font-bold text-[#1e293b]">Đổi danh sách từ</h3>
+        <button id="btn-modal-close" type="button"
+                class="w-8 h-8 rounded-lg text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#1e293b] inline-flex items-center justify-center transition cursor-pointer"
+                aria-label="Đóng">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <p class="text-xs text-[#64748b] mb-3 leading-relaxed">
+        Nhập các từ tiếng Anh (chữ cái A–Z, dài 2–16 ký tự), mỗi dòng một từ hoặc ngăn cách bằng dấu phẩy.
+      </p>
+
+      <textarea id="words-textarea"
+                rows="7"
+                spellcheck="false"
+                placeholder="ARCHAEOLOGIST&#10;COLLECTOR&#10;PAINTING"
+                class="w-full rounded-xl border border-[#cbd5e1] bg-[#f8fafc] px-3.5 py-2.5 text-sm font-medium text-[#1e293b] uppercase tracking-wide focus:outline-none focus:bg-white focus:border-[#3b82f6] focus:ring-2 focus:ring-[#3b82f6]/20 transition resize-none"></textarea>
+
+      <p id="modal-error" class="hidden mt-2 text-xs font-medium text-[#dc2626]"></p>
+
+      <div class="mt-4 flex items-center justify-between gap-2">
+        <button id="btn-modal-default" type="button"
+                class="text-xs font-medium text-[#64748b] hover:text-[#3b82f6] transition cursor-pointer">
+          Khôi phục bộ chuẩn
+        </button>
+
+        <div class="flex items-center gap-2">
+          <button id="btn-modal-cancel" type="button"
+                  class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium text-[#475569] bg-white border border-[#e2e8f0] hover:bg-[#f8fafc] transition cursor-pointer">
+            Hủy
+          </button>
+          <button id="btn-modal-apply" type="button"
+                  class="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium text-white bg-[#3b82f6] hover:bg-[#2563eb] transition cursor-pointer">
+            Áp dụng
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL 3: PUZZLE COMPLETE ("Hoàn thành!")
+  ===================================================================== -->
+  <div id="win-modal"
+       class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0f172a]/35 backdrop-blur-[2px]"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="win-modal-title">
+    <div class="bg-white border border-[#e2e8f0] rounded-2xl w-full max-w-md p-5 sm:p-6 shadow-lg animate-fade-up">
+      <div class="flex items-start justify-between gap-2 mb-4">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-[#eff6ff] border border-[#bfdbfe] text-[#2563eb] flex items-center justify-center text-xl">
+            🏆
+          </div>
+          <div>
+            <h3 id="win-modal-title" class="text-lg font-bold text-[#1e293b]">Hoàn thành!</h3>
+            <p id="win-mode-subtitle" class="text-xs text-[#64748b]">Bạn đã tìm thấy toàn bộ 8 từ</p>
+          </div>
+        </div>
+        <button id="btn-win-close" type="button"
+                class="w-8 h-8 rounded-lg text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#1e293b] inline-flex items-center justify-center transition cursor-pointer"
+                aria-label="Đóng">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Score & Stats Summary -->
+      <div class="rounded-2xl bg-[#f8fafc] border border-[#e2e8f0] p-4 mb-4">
+        <div class="flex items-baseline justify-between mb-3 pb-3 border-b border-[#e2e8f0]">
+          <span class="text-xs font-semibold text-[#64748b] uppercase tracking-wider">Điểm số</span>
+          <span id="win-score-value" class="text-3xl font-bold text-[#2563eb] tabular-nums">950</span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-white rounded-xl py-2 px-2 border border-[#e2e8f0]">
+            <div class="text-[11px] text-[#64748b]">Thời gian</div>
+            <div id="win-time-value" class="text-sm font-bold text-[#1e293b] tabular-nums mt-0.5">00:00</div>
+          </div>
+          <div class="bg-white rounded-xl py-2 px-2 border border-[#e2e8f0]">
+            <div class="text-[11px] text-[#64748b]">Gợi ý</div>
+            <div id="win-hints-value" class="text-sm font-bold text-[#1e293b] tabular-nums mt-0.5">0 lần</div>
+          </div>
+          <div class="bg-white rounded-xl py-2 px-2 border border-[#e2e8f0]">
+            <div class="text-[11px] text-[#64748b]">Thứ hạng</div>
+            <div id="win-rank-value" class="text-sm font-bold text-[#2563eb] tabular-nums mt-0.5">#1</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Inline Name Prompt (only shown if player hasn't set a name yet) -->
+      <div id="win-inline-name-box" class="hidden mb-4 p-3 rounded-xl bg-[#eff6ff] border border-[#bfdbfe]">
+        <label for="win-inline-name-input" class="block text-xs font-semibold text-[#1e3a8a] mb-1.5">
+          Đặt tên để lưu thành tích lên bảng xếp hạng:
+        </label>
+        <div class="flex gap-2">
+          <input id="win-inline-name-input" type="text" maxlength="20" placeholder="Tên của bạn..."
+                 class="flex-1 min-w-0 rounded-lg border border-[#bfdbfe] bg-white px-3 py-1.5 text-sm text-[#1e293b] focus:outline-none focus:border-[#3b82f6]" />
+          <button id="btn-win-save-name" type="button"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#3b82f6] hover:bg-[#2563eb] transition cursor-pointer shrink-0">
+            Lưu điểm
+          </button>
+        </div>
+      </div>
+
+      <p id="win-save-status" class="text-xs text-[#64748b] text-center mb-4">
+        Đã lưu thành tích lên bảng xếp hạng.
+      </p>
+
+      <!-- Action Buttons -->
+      <div class="flex flex-col sm:flex-row gap-2">
+        <button id="btn-win-share" type="button"
+                class="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-[#2563eb] bg-[#eff6ff] border border-[#bfdbfe] hover:bg-[#dbeafe] transition cursor-pointer">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          <span>Sao chép thành tích &amp; link</span>
+        </button>
+
+        <button id="btn-win-replay" type="button"
+                class="sm:w-auto px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white bg-[#3b82f6] hover:bg-[#2563eb] transition cursor-pointer">
+          Chơi ván mới
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL 4: FULL TOP 20 LEADERBOARD
+  ===================================================================== -->
+  <div id="top20-modal"
+       class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0f172a]/35 backdrop-blur-[2px]"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="top20-modal-title">
+    <div class="bg-white border border-[#e2e8f0] rounded-2xl w-full max-w-lg p-5 shadow-lg animate-fade-up flex flex-col max-h-[85vh]">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <div>
+          <h3 id="top20-modal-title" class="text-base font-bold text-[#1e293b]">Bảng xếp hạng Top 20</h3>
+          <p id="top20-modal-subtitle" class="text-xs text-[#64748b]">Bộ chuẩn (8 từ)</p>
+        </div>
+        <button id="btn-top20-close" type="button"
+                class="w-8 h-8 rounded-lg text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#1e293b] inline-flex items-center justify-center transition cursor-pointer"
+                aria-label="Đóng">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Column Header -->
+      <div class="grid grid-cols-[44px_minmax(0,1fr)_56px_48px_60px] gap-2 px-3 py-2 text-[11px] font-semibold text-[#64748b] uppercase tracking-wider border-b border-[#e2e8f0]">
+        <span>Hạng</span>
+        <span>Người chơi</span>
+        <span class="text-right">Tgian</span>
+        <span class="text-right">Gợi ý</span>
+        <span class="text-right">Điểm</span>
+      </div>
+
+      <div id="top20-list" class="overflow-y-auto thin-scroll divide-y divide-[#f1f5f9] mt-1 flex-1"></div>
+    </div>
+  </div>
+
+  <!-- Minimal Toast Notification -->
+  <div id="toast"
+       class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl bg-[#1e293b] text-white text-xs sm:text-sm font-medium shadow-lg pointer-events-none animate-fade-up">
+    Đã sao chép!
+  </div>
+
+  <!-- =====================================================================
+       APPLICATION LOGIC (ES MODULE WITH FIREBASE REAL-TIME LEADERBOARD)
+  ===================================================================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, addDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    (() => {
+      'use strict';
+
+      /* ===================================================================
+         1. CONSTANTS & SOFT PASTEL PALETTE
+      =================================================================== */
+      const DEFAULT_WORDS = [
+        'ARCHAEOLOGIST',
+        'COLLECTOR',
+        'PAINTING',
+        'SOLDIER',
+        'ROBBER',
+        'STATUE',
+        'TOMB',
+        'POT'
+      ];
+
+      const DEFAULT_WORDS_SIGNATURE = DEFAULT_WORDS.slice().sort().join('|');
+
+      const EMOJI_OPTIONS = ['🧩', '🦊', '🐱', '🐼', '🦁', '🦉', '🚀', '🌟'];
+
+      // Distinct soft pastel pills so dark slate letters remain 100% readable
+      const PASTEL_PALETTE = [
+        { fill: 'rgba(147, 197, 253, 0.52)', dot: '#3b82f6', chipBg: '#eff6ff', chipBorder: '#bfdbfe' },
+        { fill: 'rgba(134, 239, 172, 0.52)', dot: '#22c55e', chipBg: '#f0fdf4', chipBorder: '#bbf7d0' },
+        { fill: 'rgba(253, 224, 71, 0.52)',  dot: '#eab308', chipBg: '#fefce8', chipBorder: '#fef08a' },
+        { fill: 'rgba(253, 164, 175, 0.50)', dot: '#f43f5e', chipBg: '#fff1f2', chipBorder: '#fecdd3' },
+        { fill: 'rgba(216, 180, 254, 0.52)', dot: '#a855f7', chipBg: '#faf5ff', chipBorder: '#e9d5ff' },
+        { fill: 'rgba(253, 186, 116, 0.52)', dot: '#f97316', chipBg: '#fff7ed', chipBorder: '#fed7aa' },
+        { fill: 'rgba(94, 234, 212, 0.50)',  dot: '#14b8a6', chipBg: '#f0fdfa', chipBorder: '#99f6e4' },
+        { fill: 'rgba(165, 180, 252, 0.52)', dot: '#6366f1', chipBg: '#eef2ff', chipBorder: '#c7d2fe' },
+        { fill: 'rgba(190, 242, 100, 0.50)', dot: '#84cc16', chipBg: '#f7fee7', chipBorder: '#d9f99d' },
+        { fill: 'rgba(249, 168, 212, 0.50)', dot: '#ec4899', chipBg: '#fdf2f8', chipBorder: '#fbcfe8' }
+      ];
+
+      // 8 straight-line directions: horizontal, vertical, diagonal (forward & reverse)
+      const DIRECTIONS = [
+        [0, 1], [1, 0], [1, 1], [-1, 1],
+        [0, -1], [-1, 0], [-1, -1], [1, -1]
+      ];
+
+      /* ===================================================================
+         2. APPLICATION STATE
+      =================================================================== */
+      const state = {
+        // Puzzle state
+        words: [...DEFAULT_WORDS],
+        size: 14,
+        grid: [],
+        placedWords: [], // { word, cells: [{r, c}], found, colorIdx }
+        hintsUsed: 0,
+        isCompleted: false,
+        lastResult: null, // { id, score, timeSeconds, hintsUsed, mode, wordCount }
+
+        // Timer state
+        elapsedSeconds: 0,
+        timerIntervalId: null,
+        timerRunning: false,
+
+        // Selection state (Drag + Click-Start / Click-End)
+        isPointerDown: false,
+        pointerStartCell: null,
+        pointerCurrentCell: null,
+        didDragAcrossCells: false,
+        clickAnchorCell: null,
+        hoverCell: null,
+        activePath: [],
+
+        // Audio & UI state
+        soundEnabled: true,
+        audioCtx: null,
+        hintTimeoutId: null,
+        toastTimeoutId: null,
+
+        // Player & Leaderboard state
+        player: {
+          uid: `local-${Math.random().toString(36).slice(2, 10)}`,
+          name: '',
+          avatar: '🧩'
+        },
+        selectedEmojiDraft: '🧩',
+        leaderboardTab: 'standard', // 'standard' | 'custom'
+        allScores: [], // All fetched scores, filtered & sorted in JS memory
+        firebaseReady: false,
+        user: null
+      };
+
+      // Firebase handles
+      let db = null;
+      let auth = null;
+      let unsubscribeLeaderboard = null;
+      const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+      /* ===================================================================
+         3. DOM REFERENCES
+      =================================================================== */
+      const el = {
+        // Header
+        timerDisplay: document.getElementById('timer-display'),
+        progressBadge: document.getElementById('progress-badge'),
+        btnPlayerProfile: document.getElementById('btn-player-profile'),
+        playerAvatarDisplay: document.getElementById('player-avatar-display'),
+        playerNameDisplay: document.getElementById('player-name-display'),
+        btnSoundToggle: document.getElementById('btn-sound-toggle'),
+        iconSoundOn: document.getElementById('icon-sound-on'),
+        iconSoundOff: document.getElementById('icon-sound-off'),
+        btnShareLink: document.getElementById('btn-share-link'),
+
+        // Board & controls
+        boardStage: document.getElementById('board-stage'),
+        boardSvg: document.getElementById('board-svg'),
+        boardGrid: document.getElementById('board-grid'),
+        selectionStatus: document.getElementById('selection-status'),
+        hintsUsedLabel: document.getElementById('hints-used-label'),
+        gridSizeLabel: document.getElementById('grid-size-label'),
+        btnHint: document.getElementById('btn-hint'),
+        btnEditWords: document.getElementById('btn-edit-words'),
+        btnNewPuzzle: document.getElementById('btn-new-puzzle'),
+
+        // Right column: Word list & Leaderboard
+        modeTag: document.getElementById('mode-tag'),
+        remainingCount: document.getElementById('remaining-count'),
+        wordList: document.getElementById('word-list'),
+        leaderboardSyncBadge: document.getElementById('leaderboard-sync-badge'),
+        tabLbStandard: document.getElementById('tab-lb-standard'),
+        tabLbCustom: document.getElementById('tab-lb-custom'),
+        leaderboardList: document.getElementById('leaderboard-list'),
+        btnOpenTop20: document.getElementById('btn-open-top20'),
+
+        // Welcome / Name Modal
+        nameModal: document.getElementById('name-modal'),
+        nameModalTitle: document.getElementById('name-modal-title'),
+        nameModalDesc: document.getElementById('name-modal-desc'),
+        btnNameClose: document.getElementById('btn-name-close'),
+        emojiPicker: document.getElementById('emoji-picker'),
+        playerNameInput: document.getElementById('player-name-input'),
+        nameModalError: document.getElementById('name-modal-error'),
+        btnNameSubmit: document.getElementById('btn-name-submit'),
+
+        // Edit Words Modal
+        editModal: document.getElementById('edit-modal'),
+        wordsTextarea: document.getElementById('words-textarea'),
+        modalError: document.getElementById('modal-error'),
+        btnModalClose: document.getElementById('btn-modal-close'),
+        btnModalCancel: document.getElementById('btn-modal-cancel'),
+        btnModalDefault: document.getElementById('btn-modal-default'),
+        btnModalApply: document.getElementById('btn-modal-apply'),
+
+        // Win Modal
+        winModal: document.getElementById('win-modal'),
+        btnWinClose: document.getElementById('btn-win-close'),
+        winModeSubtitle: document.getElementById('win-mode-subtitle'),
+        winScoreValue: document.getElementById('win-score-value'),
+        winTimeValue: document.getElementById('win-time-value'),
+        winHintsValue: document.getElementById('win-hints-value'),
+        winRankValue: document.getElementById('win-rank-value'),
+        winInlineNameBox: document.getElementById('win-inline-name-box'),
+        winInlineNameInput: document.getElementById('win-inline-name-input'),
+        btnWinSaveName: document.getElementById('btn-win-save-name'),
+        winSaveStatus: document.getElementById('win-save-status'),
+        btnWinShare: document.getElementById('btn-win-share'),
+        btnWinReplay: document.getElementById('btn-win-replay'),
+
+        // Top 20 Modal
+        top20Modal: document.getElementById('top20-modal'),
+        top20ModalSubtitle: document.getElementById('top20-modal-subtitle'),
+        btnTop20Close: document.getElementById('btn-top20-close'),
+        top20List: document.getElementById('top20-list'),
+
+        // Toast
+        toast: document.getElementById('toast')
+      };
+
+      /* ===================================================================
+         4. SOUND EFFECTS (GENTLE WEB AUDIO — NO EXTERNAL URLS)
+      =================================================================== */
+      function getAudioContext() {
+        if (!state.soundEnabled) return null;
+        try {
+          if (!state.audioCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            state.audioCtx = new Ctx();
+          }
+          if (state.audioCtx.state === 'suspended') {
+            state.audioCtx.resume();
+          }
+          return state.audioCtx;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function playTone(freq, startOffset, duration, volume = 0.08, type = 'sine') {
+        const ctx = getAudioContext();
+        if (!ctx) return;
+        try {
+          const now = ctx.currentTime + startOffset;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + duration + 0.02);
+        } catch (_) {}
+      }
+
+      function playFoundSound() {
+        playTone(523.25, 0, 0.14, 0.075, 'sine');     // C5
+        playTone(659.25, 0.08, 0.18, 0.075, 'sine');  // E5
+      }
+
+      function playHintSound() {
+        playTone(440, 0, 0.12, 0.055, 'triangle');    // A4
+      }
+
+      function playWinSound() {
+        playTone(523.25, 0, 0.15, 0.08, 'sine');      // C5
+        playTone(659.25, 0.09, 0.15, 0.08, 'sine');   // E5
+        playTone(783.99, 0.18, 0.18, 0.08, 'sine');   // G5
+        playTone(1046.5, 0.28, 0.34, 0.085, 'sine');  // C6
+      }
+
+      function updateSoundButtonUI() {
+        if (state.soundEnabled) {
+          el.iconSoundOn.classList.remove('hidden');
+          el.iconSoundOff.classList.add('hidden');
+        } else {
+          el.iconSoundOn.classList.add('hidden');
+          el.iconSoundOff.classList.remove('hidden');
+        }
+      }
+
+      /* ===================================================================
+         5. TOAST & CLIPBOARD HELPERS (IFRAME-SAFE COPY)
+      =================================================================== */
+      function showToast(message) {
+        el.toast.textContent = message;
+        el.toast.classList.remove('hidden');
+        if (state.toastTimeoutId) clearTimeout(state.toastTimeoutId);
+        state.toastTimeoutId = setTimeout(() => {
+          el.toast.classList.add('hidden');
+        }, 2500);
+      }
+
+      /**
+       * Copies text reliably inside sandboxed iframes using document.execCommand('copy').
+       */
+      function copyTextToClipboard(text) {
+        try {
+          const textarea = document.createElement('textarea');
+          textarea.value = text;
+          textarea.setAttribute('readonly', '');
+          textarea.style.position = 'fixed';
+          textarea.style.top = '-9999px';
+          textarea.style.left = '-9999px';
+          document.body.appendChild(textarea);
+          textarea.select();
+          textarea.setSelectionRange(0, text.length);
+          const success = document.execCommand('copy');
+          document.body.removeChild(textarea);
+          return success;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function getShareableUrl() {
+        const href = window.location.href || '';
+        if (href.startsWith('http://') || href.startsWith('https://')) {
+          return href;
+        }
+        return 'Word Puzzle';
+      }
+
+      /* ===================================================================
+         6. TIMER & SCORING UTILITIES
+      =================================================================== */
+      function formatTime(totalSeconds) {
+        const mins = Math.floor(totalSeconds / 60);
+        const secs = totalSeconds % 60;
+        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      }
+
+      function getCurrentMode() {
+        const sig = state.words.slice().sort().join('|');
+        return sig === DEFAULT_WORDS_SIGNATURE ? 'standard' : 'custom';
+      }
+
+      function calculateScore(elapsedSeconds, hintsUsed, wordCount) {
+        // Transparent formula: base 1000 - 2/sec - 50/hint (+50 bonus per extra word above 8), minimum 100
+        const extraWordBonus = Math.max(0, (wordCount - 8) * 50);
+        return Math.max(100, Math.round(1000 + extraWordBonus - elapsedSeconds * 2 - hintsUsed * 50));
+      }
+
+      function startTimer() {
+        if (state.timerRunning || state.isCompleted) return;
+        state.timerRunning = true;
+        state.timerIntervalId = setInterval(() => {
+          state.elapsedSeconds += 1;
+          el.timerDisplay.textContent = formatTime(state.elapsedSeconds);
+        }, 1000);
+      }
+
+      function stopTimer() {
+        state.timerRunning = false;
+        if (state.timerIntervalId) {
+          clearInterval(state.timerIntervalId);
+          state.timerIntervalId = null;
+        }
+      }
+
+      function resetTimer() {
+        stopTimer();
+        state.elapsedSeconds = 0;
+        el.timerDisplay.textContent = '00:00';
+      }
+
+      /* ===================================================================
+         7. FIREBASE AUTH, PROFILE & REAL-TIME LEADERBOARD
+      =================================================================== */
+      function setSyncBadge(isOnline) {
+        if (isOnline) {
+          el.leaderboardSyncBadge.className =
+            'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#f0fdf4] text-[#15803d] border border-[#bbf7d0]';
+          el.leaderboardSyncBadge.innerHTML =
+            '<span class="w-1.5 h-1.5 rounded-full bg-[#22c55e]"></span>Trực tuyến';
+        } else {
+          el.leaderboardSyncBadge.className =
+            'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#f8fafc] text-[#64748b] border border-[#e2e8f0]';
+          el.leaderboardSyncBadge.innerHTML =
+            '<span class="w-1.5 h-1.5 rounded-full bg-[#94a3b8]"></span>Tại chỗ';
+        }
+      }
+
+      async function initFirebaseAndProfile() {
+        try {
+          if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+            throw new Error('Firebase config unavailable');
+          }
+
+          const firebaseConfig = typeof __firebase_config === 'string'
+            ? JSON.parse(__firebase_config)
+            : __firebase_config;
+
+          const app = initializeApp(firebaseConfig);
+          db = getFirestore(app);
+          auth = getAuth(app);
+
+          // RULE 3: Authenticate FIRST before any Firestore query
+          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            const cred = await signInWithCustomToken(auth, __initial_auth_token);
+            state.user = cred.user;
+          } else {
+            const cred = await signInAnonymously(auth);
+            state.user = cred.user;
+          }
+
+          state.player.uid = state.user.uid;
+          state.firebaseReady = true;
+          setSyncBadge(true);
+
+          // Subscribe to real-time public leaderboard (RULE 1 & RULE 2: simple collection, no orderBy/where)
+          subscribeToLeaderboard();
+
+          // Load returning player's profile from private user doc
+          await loadPlayerProfile();
+        } catch (err) {
+          console.warn('Running in local fallback mode:', err?.message || err);
+          state.firebaseReady = false;
+          setSyncBadge(false);
+          renderLeaderboard();
+          // Prompt first-time player for display name
+          openNameModal(true);
+        }
+      }
+
+      function subscribeToLeaderboard() {
+        if (!db || !state.user) return;
+        const scoresRef = collection(db, 'artifacts', appId, 'public', 'data', 'word_puzzle_scores');
+
+        if (unsubscribeLeaderboard) unsubscribeLeaderboard();
+
+        unsubscribeLeaderboard = onSnapshot(
+          scoresRef,
+          (snapshot) => {
+            const items = [];
+            snapshot.forEach((docSnap) => {
+              const d = docSnap.data() || {};
+              items.push({
+                id: docSnap.id,
+                uid: d.uid || '',
+                name: d.name || 'Người chơi',
+                avatar: d.avatar || '🧩',
+                score: Number(d.score) || 0,
+                timeSeconds: Number(d.timeSeconds) || 0,
+                hintsUsed: Number(d.hintsUsed) || 0,
+                mode: d.mode === 'custom' ? 'custom' : 'standard',
+                wordCount: Number(d.wordCount) || 8,
+                createdAt: Number(d.createdAt) || 0
+              });
+            });
+            state.allScores = items;
+            renderLeaderboard();
+            refreshWinModalRank();
+          },
+          (error) => {
+            console.warn('Leaderboard snapshot error:', error);
+            setSyncBadge(false);
+            renderLeaderboard();
+          }
+        );
+      }
+
+      async function loadPlayerProfile() {
+        if (!db || !state.user) {
+          openNameModal(true);
+          return;
+        }
+        try {
+          const profileRef = doc(db, 'artifacts', appId, 'users', state.user.uid, 'profile', 'player');
+          const snap = await getDoc(profileRef);
+          if (snap.exists() && snap.data()?.name) {
+            const data = snap.data();
+            state.player.name = String(data.name).slice(0, 20);
+            state.player.avatar = data.avatar || '🧩';
+            updatePlayerBadgeUI();
+            startTimer();
+          } else {
+            openNameModal(true);
+          }
+        } catch (err) {
+          console.warn('Profile load fallback:', err);
+          openNameModal(true);
+        }
+      }
+
+      async function savePlayerProfile(name, avatar) {
+        const cleanName = name.trim().slice(0, 20);
+        state.player.name = cleanName;
+        state.player.avatar = avatar || '🧩';
+        updatePlayerBadgeUI();
+
+        if (!db || !state.user) return;
+        try {
+          const profileRef = doc(db, 'artifacts', appId, 'users', state.user.uid, 'profile', 'player');
+          await setDoc(profileRef, {
+            name: state.player.name,
+            avatar: state.player.avatar,
+            updatedAt: Date.now()
+          }, { merge: true });
+        } catch (err) {
+          console.warn('Could not persist profile:', err);
+        }
+      }
+
+      async function submitScoreToLeaderboard(result) {
+        const entry = {
+          uid: state.player.uid,
+          name: state.player.name || 'Người chơi',
+          avatar: state.player.avatar || '🧩',
+          score: result.score,
+          timeSeconds: result.timeSeconds,
+          hintsUsed: result.hintsUsed,
+          mode: result.mode,
+          wordCount: result.wordCount,
+          createdAt: Date.now()
+        };
+
+        if (db && state.user) {
+          try {
+            const scoresRef = collection(db, 'artifacts', appId, 'public', 'data', 'word_puzzle_scores');
+            const docRef = await addDoc(scoresRef, entry);
+            result.id = docRef.id;
+            el.winSaveStatus.textContent = 'Đã lưu thành tích lên bảng xếp hạng trực tuyến.';
+            return;
+          } catch (err) {
+            console.warn('Firestore save failed, keeping locally:', err);
+          }
+        }
+
+        // Graceful in-memory fallback when offline
+        const localId = `local-score-${Date.now()}`;
+        result.id = localId;
+        state.allScores.push({ id: localId, ...entry });
+        renderLeaderboard();
+        refreshWinModalRank();
+        el.winSaveStatus.textContent = 'Đã ghi nhận thành tích trong phiên chơi hiện tại.';
+      }
+
+      /**
+       * Filters by active mode ('standard' or 'custom') and sorts in memory:
+       * 1) Highest score first, 2) Fastest time first, 3) Earliest submission.
+       */
+      function getSortedScoresForMode(mode) {
+        return state.allScores
+          .filter(item => item.mode === mode)
+          .sort((a, b) => {
+            if (b.score !== a.score) return b.score - a.score;
+            if (a.timeSeconds !== b.timeSeconds) return a.timeSeconds - b.timeSeconds;
+            return a.createdAt - b.createdAt;
+          });
+      }
+
+      function getRankMedal(rankIndex) {
+        if (rankIndex === 0) return '🥇';
+        if (rankIndex === 1) return '🥈';
+        if (rankIndex === 2) return '🥉';
+        return `#${rankIndex + 1}`;
+      }
+
+      function renderLeaderboard() {
+        const mode = state.leaderboardTab;
+        const sorted = getSortedScoresForMode(mode);
+
+        // Update active tab appearance
+        if (mode === 'standard') {
+          el.tabLbStandard.className = 'py-1.5 px-2 rounded-lg bg-white text-[#1e293b] shadow-2xs transition cursor-pointer';
+          el.tabLbCustom.className = 'py-1.5 px-2 rounded-lg text-[#64748b] hover:text-[#1e293b] transition cursor-pointer';
+        } else {
+          el.tabLbCustom.className = 'py-1.5 px-2 rounded-lg bg-white text-[#1e293b] shadow-2xs transition cursor-pointer';
+          el.tabLbStandard.className = 'py-1.5 px-2 rounded-lg text-[#64748b] hover:text-[#1e293b] transition cursor-pointer';
+        }
+
+        el.leaderboardList.innerHTML = '';
+
+        if (sorted.length === 0) {
+          el.leaderboardList.innerHTML = `
+            <div class="py-6 px-3 text-center rounded-xl bg-[#f8fafc] border border-dashed border-[#e2e8f0]">
+              <p class="text-xs font-medium text-[#64748b]">Chưa có kỷ lục nào ở mục này.</p>
+              <p class="text-[11px] text-[#94a3b8] mt-0.5">Hoàn thành màn chơi để mở đầu bảng xếp hạng!</p>
+            </div>`;
+          el.btnOpenTop20.classList.add('hidden');
+          return;
+        }
+
+        const top5 = sorted.slice(0, 5);
+        const frag = document.createDocumentFragment();
+
+        top5.forEach((entry, idx) => {
+          const isMe = entry.uid === state.player.uid;
+          const row = document.createElement('div');
+          row.className = isMe
+            ? 'flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#eff6ff] border border-[#bfdbfe]'
+            : 'flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#f8fafc]/70 border border-[#f1f5f9]';
+
+          const rankBadge = getRankMedal(idx);
+          const isMedal = idx < 3;
+
+          row.innerHTML = `
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 text-center shrink-0 ${isMedal ? 'text-base leading-none' : 'text-xs font-bold text-[#64748b]'}">${rankBadge}</span>
+              <span class="text-sm leading-none shrink-0">${escapeHtml(entry.avatar)}</span>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-[#1e293b] truncate flex items-center gap-1">
+                  <span class="truncate">${escapeHtml(entry.name)}</span>
+                  ${isMe ? '<span class="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-[#3b82f6] text-white shrink-0">Bạn</span>' : ''}
+                </div>
+                <div class="text-[11px] text-[#64748b] tabular-nums">
+                  ${formatTime(entry.timeSeconds)} • ${entry.hintsUsed} gợi ý
+                </div>
+              </div>
+            </div>
+            <span class="text-xs font-bold ${isMe ? 'text-[#2563eb]' : 'text-[#1e293b]'} tabular-nums shrink-0">
+              ${entry.score} đ
+            </span>`;
+
+          frag.appendChild(row);
+        });
+
+        el.leaderboardList.appendChild(frag);
+
+        // Show button to open full Top 20 modal whenever entries exist
+        if (sorted.length > 0) {
+          el.btnOpenTop20.textContent = sorted.length > 5
+            ? `Xem toàn bộ Top 20 (${Math.min(20, sorted.length)} người)`
+            : 'Xem chi tiết bảng xếp hạng';
+          el.btnOpenTop20.classList.remove('hidden');
+        }
+
+        // Also live-update Top 20 modal if currently open
+        if (!el.top20Modal.classList.contains('hidden')) {
+          renderTop20ModalList();
+        }
+      }
+
+      function renderTop20ModalList() {
+        const mode = state.leaderboardTab;
+        const sorted = getSortedScoresForMode(mode).slice(0, 20);
+        el.top20ModalSubtitle.textContent = mode === 'standard' ? 'Bộ chuẩn (8 từ)' : 'Bộ tùy chỉnh';
+        el.top20List.innerHTML = '';
+
+        if (sorted.length === 0) {
+          el.top20List.innerHTML = '<div class="py-8 text-center text-xs text-[#94a3b8]">Chưa có dữ liệu xếp hạng.</div>';
+          return;
+        }
+
+        const frag = document.createDocumentFragment();
+        sorted.forEach((entry, idx) => {
+          const isMe = entry.uid === state.player.uid;
+          const row = document.createElement('div');
+          row.className = `grid grid-cols-[44px_minmax(0,1fr)_56px_48px_60px] gap-2 items-center px-3 py-2.5 text-xs ${
+            isMe ? 'bg-[#eff6ff] font-semibold rounded-xl my-0.5' : ''
+          }`;
+
+          const rankBadge = getRankMedal(idx);
+          row.innerHTML = `
+            <span class="${idx < 3 ? 'text-base leading-none' : 'font-bold text-[#64748b]'}">${rankBadge}</span>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="shrink-0">${escapeHtml(entry.avatar)}</span>
+              <span class="truncate text-[#1e293b] font-medium">${escapeHtml(entry.name)}</span>
+              ${isMe ? '<span class="px-1.5 rounded text-[10px] font-semibold bg-[#3b82f6] text-white shrink-0">Bạn</span>' : ''}
+            </div>
+            <span class="text-right text-[#475569] tabular-nums">${formatTime(entry.timeSeconds)}</span>
+            <span class="text-right text-[#64748b] tabular-nums">${entry.hintsUsed}</span>
+            <span class="text-right font-bold ${isMe ? 'text-[#2563eb]' : 'text-[#1e293b]'} tabular-nums">${entry.score}</span>`;
+          frag.appendChild(row);
+        });
+
+        el.top20List.appendChild(frag);
+      }
+
+      function refreshWinModalRank() {
+        if (!state.lastResult || el.winModal.classList.contains('hidden')) return;
+        const sorted = getSortedScoresForMode(state.lastResult.mode);
+        let idx = -1;
+        if (state.lastResult.id) {
+          idx = sorted.findIndex(item => item.id === state.lastResult.id);
+        }
+        if (idx === -1) {
+          // Estimate rank by score/time comparison
+          idx = sorted.findIndex(item =>
+            item.uid === state.player.uid &&
+            item.score === state.lastResult.score &&
+            item.timeSeconds === state.lastResult.timeSeconds
+          );
+        }
+        el.winRankValue.textContent = idx >= 0 ? `#${idx + 1}` : '—';
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      /* ===================================================================
+         8. GUARANTEED PUZZLE GENERATION (100% PLACEMENT)
+      =================================================================== */
+      function computeGridSize(words) {
+        const longest = words.reduce((max, w) => Math.max(max, w.length), 0);
+        // 14x14 for default 8 words; automatically adjusts between 12 and 16 for custom sets
+        return Math.min(16, Math.max(12, longest + 1));
+      }
+
+      function findValidPlacements(grid, size, word) {
+        const candidates = [];
+        const len = word.length;
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            for (let d = 0; d < DIRECTIONS.length; d++) {
+              const [dr, dc] = DIRECTIONS[d];
+              const rEnd = r + dr * (len - 1);
+              const cEnd = c + dc * (len - 1);
+              if (rEnd < 0 || rEnd >= size || cEnd < 0 || cEnd >= size) continue;
+
+              let overlaps = 0;
+              let fits = true;
+              for (let k = 0; k < len; k++) {
+                const existing = grid[r + dr * k][c + dc * k];
+                if (existing !== '' && existing !== word[k]) {
+                  fits = false;
+                  break;
+                }
+                if (existing === word[k]) overlaps++;
+              }
+              if (fits) candidates.push({ r, c, dr, dc, overlaps });
+            }
+          }
+        }
+        return candidates;
+      }
+
+      function generatePuzzle(wordList, shouldStartTimer = true) {
+        const size = computeGridSize(wordList);
+        const sortedWords = wordList.slice().sort((a, b) => b.length - a.length);
+
+        let finalGrid = null;
+        let finalPlaced = null;
+
+        for (let attempt = 0; attempt < 90; attempt++) {
+          const grid = Array.from({ length: size }, () => Array(size).fill(''));
+          const placedMap = new Map();
+          let allPlaced = true;
+
+          for (const word of sortedWords) {
+            const candidates = findValidPlacements(grid, size, word);
+            if (candidates.length === 0) {
+              allPlaced = false;
+              break;
+            }
+            const intersecting = candidates.filter(p => p.overlaps > 0);
+            const pool = (intersecting.length > 0 && Math.random() < 0.6) ? intersecting : candidates;
+            const chosen = pool[Math.floor(Math.random() * pool.length)];
+
+            const cells = [];
+            for (let k = 0; k < word.length; k++) {
+              const nr = chosen.r + chosen.dr * k;
+              const nc = chosen.c + chosen.dc * k;
+              grid[nr][nc] = word[k];
+              cells.push({ r: nr, c: nc });
+            }
+            placedMap.set(word, cells);
+          }
+
+          if (allPlaced) {
+            finalGrid = grid;
+            finalPlaced = wordList.map((word, idx) => ({
+              word,
+              cells: placedMap.get(word),
+              found: false,
+              colorIdx: idx % PASTEL_PALETTE.length
+            }));
+            break;
+          }
+        }
+
+        // Guaranteed fallback on max 16x16 grid if an extreme custom set is entered
+        if (!finalGrid) {
+          const fallbackSize = 16;
+          const grid = Array.from({ length: fallbackSize }, () => Array(fallbackSize).fill(''));
+          const placed = [];
+          for (const word of sortedWords) {
+            const candidates = findValidPlacements(grid, fallbackSize, word);
+            if (candidates.length > 0) {
+              const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+              const cells = [];
+              for (let k = 0; k < word.length; k++) {
+                const nr = chosen.r + chosen.dr * k;
+                const nc = chosen.c + chosen.dc * k;
+                grid[nr][nc] = word[k];
+                cells.push({ r: nr, c: nc });
+              }
+              placed.push({ word, cells, found: false, colorIdx: placed.length % PASTEL_PALETTE.length });
+            }
+          }
+          state.size = fallbackSize;
+          finalGrid = grid;
+          finalPlaced = placed;
+        } else {
+          state.size = size;
+        }
+
+        // Fill empty cells with random uppercase letters
+        const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+        for (let r = 0; r < state.size; r++) {
+          for (let c = 0; c < state.size; c++) {
+            if (!finalGrid[r][c]) {
+              finalGrid[r][c] = alphabet[Math.floor(Math.random() * alphabet.length)];
+            }
+          }
+        }
+
+        state.grid = finalGrid;
+        state.placedWords = finalPlaced;
+        state.hintsUsed = 0;
+        state.isCompleted = false;
+        state.lastResult = null;
+        resetSelectionState();
+        resetTimer();
+
+        // Sync leaderboard tab automatically with current puzzle mode
+        const currentMode = getCurrentMode();
+        state.leaderboardTab = currentMode;
+        el.modeTag.textContent = currentMode === 'standard' ? 'Bộ chuẩn' : 'Bộ tùy chỉnh';
+
+        renderAll();
+        renderLeaderboard();
+
+        if (shouldStartTimer && state.player.name) {
+          startTimer();
+        }
+      }
+
+      function resetSelectionState() {
+        state.isPointerDown = false;
+        state.pointerStartCell = null;
+        state.pointerCurrentCell = null;
+        state.didDragAcrossCells = false;
+        state.clickAnchorCell = null;
+        state.hoverCell = null;
+        state.activePath = [];
+      }
+
+      /* ===================================================================
+         9. RENDERING (GRID, SVG OVERLAY, WORD LIST, HEADER)
+      =================================================================== */
+      function renderAll() {
+        renderGrid();
+        renderWordList();
+        renderSvgOverlay();
+        updateProgressUI();
+      }
+
+      function renderGrid() {
+        const size = state.size;
+        el.boardGrid.style.gridTemplateColumns = `repeat(${size}, minmax(0, 1fr))`;
+        el.boardGrid.style.gridTemplateRows = `repeat(${size}, minmax(0, 1fr))`;
+        el.boardSvg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+        el.gridSizeLabel.textContent = `${size} × ${size}`;
+
+        let fontClass = 'text-[13px] sm:text-base';
+        if (size <= 12) fontClass = 'text-sm sm:text-lg';
+        else if (size >= 15) fontClass = 'text-[11px] sm:text-[15px]';
+
+        el.boardGrid.innerHTML = '';
+        const frag = document.createDocumentFragment();
+        for (let r = 0; r < size; r++) {
+          for (let c = 0; c < size; c++) {
+            const cell = document.createElement('div');
+            cell.className = `grid-cell ${fontClass}`;
+            cell.dataset.r = r;
+            cell.dataset.c = c;
+            cell.textContent = state.grid[r][c];
+            frag.appendChild(cell);
+          }
+        }
+        el.boardGrid.appendChild(frag);
+      }
+
+      function renderWordList() {
+        el.wordList.innerHTML = '';
+        const frag = document.createDocumentFragment();
+
+        state.placedWords.forEach((item) => {
+          const palette = PASTEL_PALETTE[item.colorIdx];
+          const li = document.createElement('li');
+
+          if (item.found) {
+            li.className = 'flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-medium transition';
+            li.style.backgroundColor = palette.chipBg;
+            li.style.borderColor = palette.chipBorder;
+            li.style.color = '#64748b';
+          } else {
+            li.className = 'flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl border border-[#e2e8f0] bg-[#f8fafc]/70 text-xs font-semibold text-[#1e293b] transition';
+          }
+
+          const left = document.createElement('div');
+          left.className = 'flex items-center gap-1.5 min-w-0';
+
+          const dot = document.createElement('span');
+          dot.className = 'w-2 h-2 rounded-full shrink-0';
+          dot.style.backgroundColor = item.found ? palette.dot : '#cbd5e1';
+
+          const text = document.createElement('span');
+          text.className = item.found ? 'truncate line-through decoration-[#94a3b8]' : 'truncate';
+          text.textContent = item.word;
+
+          left.appendChild(dot);
+          left.appendChild(text);
+          li.appendChild(left);
+
+          if (item.found) {
+            const check = document.createElement('span');
+            check.className = 'shrink-0 inline-flex items-center justify-center';
+            check.style.color = palette.dot;
+            check.innerHTML = `
+              <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path fill-rule="evenodd" d="M16.704 5.29a1 1 0 0 1 .006 1.414l-7.25 7.3a1 1 0 0 1-1.42 0l-3.25-3.27a1 1 0 1 1 1.42-1.41l2.54 2.556 6.54-6.584a1 1 0 0 1 1.414-.006z" clip-rule="evenodd" />
+              </svg>`;
+            li.appendChild(check);
+          }
+
+          frag.appendChild(li);
+        });
+
+        el.wordList.appendChild(frag);
+      }
+
+      function createSvgPill(cells, color, strokeWidth = 0.76) {
+        if (!cells || cells.length === 0) return null;
+        const first = cells[0];
+        const last = cells[cells.length - 1];
+
+        if (first.r === last.r && first.c === last.c) {
+          const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+          circle.setAttribute('cx', first.c + 0.5);
+          circle.setAttribute('cy', first.r + 0.5);
+          circle.setAttribute('r', strokeWidth / 2);
+          circle.setAttribute('fill', color);
+          return circle;
+        }
+
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', first.c + 0.5);
+        line.setAttribute('y1', first.r + 0.5);
+        line.setAttribute('x2', last.c + 0.5);
+        line.setAttribute('y2', last.r + 0.5);
+        line.setAttribute('stroke', color);
+        line.setAttribute('stroke-width', strokeWidth);
+        line.setAttribute('stroke-linecap', 'round');
+        return line;
+      }
+
+      function renderSvgOverlay() {
+        const svg = el.boardSvg;
+        svg.innerHTML = '';
+
+        // 1. Found pastel pills
+        state.placedWords.forEach((item) => {
+          if (!item.found) return;
+          const palette = PASTEL_PALETTE[item.colorIdx];
+          const shape = createSvgPill(item.cells, palette.fill, 0.76);
+          if (shape) svg.appendChild(shape);
+        });
+
+        // 2. Active drag or anchor preview
+        if (state.activePath.length > 0) {
+          const shape = createSvgPill(state.activePath, 'rgba(59, 130, 246, 0.30)', 0.78);
+          if (shape) svg.appendChild(shape);
+        } else if (state.clickAnchorCell) {
+          const shape = createSvgPill([state.clickAnchorCell], 'rgba(59, 130, 246, 0.30)', 0.78);
+          if (shape) svg.appendChild(shape);
+        }
+
+        // Update anchor highlight & helper caption
+        el.boardGrid.querySelectorAll('.anchor-cell').forEach(n => n.classList.remove('anchor-cell'));
+        if (state.clickAnchorCell) {
+          const anchorEl = el.boardGrid.querySelector(
+            `.grid-cell[data-r="${state.clickAnchorCell.r}"][data-c="${state.clickAnchorCell.c}"]`
+          );
+          if (anchorEl) anchorEl.classList.add('anchor-cell');
+        }
+
+        if (state.activePath.length > 0) {
+          const preview = state.activePath.map(pt => state.grid[pt.r][pt.c]).join('');
+          el.selectionStatus.textContent = `Đang chọn: ${preview}`;
+        } else if (state.clickAnchorCell) {
+          const ch = state.grid[state.clickAnchorCell.r][state.clickAnchorCell.c];
+          el.selectionStatus.textContent = `Đã chọn điểm đầu "${ch}" — bấm chữ cuối cùng hàng/cột/chéo`;
+        } else {
+          el.selectionStatus.textContent = 'Kéo chọn hoặc bấm chữ đầu và chữ cuối';
+        }
+      }
+
+      function updateProgressUI() {
+        const total = state.placedWords.length;
+        const foundCount = state.placedWords.filter(w => w.found).length;
+        const remaining = total - foundCount;
+
+        el.progressBadge.textContent = `${foundCount}/${total} từ`;
+        el.remainingCount.textContent = remaining === 0 ? 'Đã tìm hết!' : `Còn ${remaining} từ`;
+        el.hintsUsedLabel.textContent = `Gợi ý: ${state.hintsUsed}`;
+      }
+
+      function updatePlayerBadgeUI() {
+        el.playerAvatarDisplay.textContent = state.player.avatar || '🧩';
+        el.playerNameDisplay.textContent = state.player.name || 'Đặt tên';
+      }
+
+      /* ===================================================================
+         10. DUAL SELECTION INTERACTION (DRAG + CLICK-START / CLICK-END)
+      =================================================================== */
+      function getCellFromPoint(clientX, clientY) {
+        const rect = el.boardGrid.getBoundingClientRect();
+        if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+          return null;
+        }
+        const size = state.size;
+        const c = Math.min(size - 1, Math.max(0, Math.floor(((clientX - rect.left) / rect.width) * size)));
+        const r = Math.min(size - 1, Math.max(0, Math.floor(((clientY - rect.top) / rect.height) * size)));
+        return { r, c };
+      }
+
+      function sameCell(a, b) {
+        return Boolean(a && b && a.r === b.r && a.c === b.c);
+      }
+
+      function getSnappedLinePath(start, end) {
+        const dr = end.r - start.r;
+        const dc = end.c - start.c;
+        if (dr === 0 && dc === 0) return [start];
+
+        const angle = Math.atan2(dr, dc);
+        const octant = Math.round(angle / (Math.PI / 4));
+        const dirMap = {
+          0: [0, 1], 1: [1, 1], 2: [1, 0], 3: [1, -1],
+          4: [0, -1], '-4': [0, -1], '-3': [-1, -1], '-2': [-1, 0], '-1': [-1, 1]
+        };
+        const [stepR, stepC] = dirMap[octant] || [0, 1];
+        const steps = (stepR !== 0 && stepC !== 0)
+          ? Math.max(Math.abs(dr), Math.abs(dc))
+          : Math.abs(dr * stepR + dc * stepC);
+
+        const path = [];
+        for (let k = 0; k <= steps; k++) {
+          const nr = start.r + stepR * k;
+          const nc = start.c + stepC * k;
+          if (nr < 0 || nr >= state.size || nc < 0 || nc >= state.size) break;
+          path.push({ r: nr, c: nc });
+        }
+        return path;
+      }
+
+      function getExactLinePath(start, end) {
+        const dr = end.r - start.r;
+        const dc = end.c - start.c;
+        if (dr === 0 && dc === 0) return [start];
+
+        const isValid = dr === 0 || dc === 0 || Math.abs(dr) === Math.abs(dc);
+        if (!isValid) return null;
+
+        const stepR = Math.sign(dr);
+        const stepC = Math.sign(dc);
+        const steps = Math.max(Math.abs(dr), Math.abs(dc));
+        const path = [];
+        for (let k = 0; k <= steps; k++) {
+          path.push({ r: start.r + stepR * k, c: start.c + stepC * k });
+        }
+        return path;
+      }
+
+      function tryMatchPath(path) {
+        if (!path || path.length < 2 || state.isCompleted) return false;
+        const forward = path.map(pt => state.grid[pt.r][pt.c]).join('');
+        const backward = forward.split('').reverse().join('');
+
+        for (const item of state.placedWords) {
+          if (item.found) continue;
+          if (item.word === forward || item.word === backward) {
+            item.found = true;
+            item.cells = path.slice();
+            renderWordList();
+            updateProgressUI();
+
+            const allFound = state.placedWords.every(w => w.found);
+            if (allFound) {
+              handlePuzzleCompleted();
+            } else {
+              playFoundSound();
+            }
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function onBoardPointerDown(e) {
+        if (state.isCompleted) return;
+        const cell = getCellFromPoint(e.clientX, e.clientY);
+        if (!cell) return;
+
+        // Ensure timer runs on first interaction if not yet running
+        if (!state.timerRunning) startTimer();
+
+        e.preventDefault();
+        try { el.boardStage.setPointerCapture(e.pointerId); } catch (_) {}
+
+        state.isPointerDown = true;
+        state.pointerStartCell = cell;
+        state.pointerCurrentCell = cell;
+        state.didDragAcrossCells = false;
+
+        if (!state.clickAnchorCell) {
+          state.activePath = [cell];
+          renderSvgOverlay();
+        }
+      }
+
+      function onBoardPointerMove(e) {
+        if (state.isCompleted) return;
+        const cell = getCellFromPoint(e.clientX, e.clientY);
+
+        if (state.isPointerDown && state.pointerStartCell) {
+          if (!cell) return;
+          if (!sameCell(cell, state.pointerStartCell)) {
+            state.didDragAcrossCells = true;
+            state.clickAnchorCell = null;
+          }
+          state.pointerCurrentCell = cell;
+          state.activePath = getSnappedLinePath(state.pointerStartCell, cell);
+          renderSvgOverlay();
+          return;
+        }
+
+        if (state.clickAnchorCell && e.pointerType === 'mouse') {
+          if (!cell) {
+            if (state.activePath.length > 0) {
+              state.activePath = [];
+              renderSvgOverlay();
+            }
+            return;
+          }
+          if (!sameCell(cell, state.hoverCell)) {
+            state.hoverCell = cell;
+            const exact = getExactLinePath(state.clickAnchorCell, cell);
+            state.activePath = exact || [state.clickAnchorCell];
+            renderSvgOverlay();
+          }
+        }
+      }
+
+      function onBoardPointerUp(e) {
+        if (!state.isPointerDown) return;
+        const releaseCell = getCellFromPoint(e.clientX, e.clientY) || state.pointerCurrentCell || state.pointerStartCell;
+
+        if (state.didDragAcrossCells) {
+          const path = getSnappedLinePath(state.pointerStartCell, releaseCell);
+          tryMatchPath(path);
+          state.activePath = [];
+          state.clickAnchorCell = null;
+        } else if (releaseCell) {
+          if (!state.clickAnchorCell) {
+            state.clickAnchorCell = releaseCell;
+            state.activePath = [releaseCell];
+          } else if (sameCell(state.clickAnchorCell, releaseCell)) {
+            state.clickAnchorCell = null;
+            state.activePath = [];
+          } else {
+            const exactPath = getExactLinePath(state.clickAnchorCell, releaseCell);
+            if (exactPath) {
+              tryMatchPath(exactPath);
+              state.clickAnchorCell = null;
+              state.activePath = [];
+            } else {
+              state.clickAnchorCell = releaseCell;
+              state.activePath = [releaseCell];
+            }
+          }
+        }
+
+        state.isPointerDown = false;
+        state.pointerStartCell = null;
+        state.pointerCurrentCell = null;
+        state.didDragAcrossCells = false;
+        renderSvgOverlay();
+      }
+
+      function onBoardPointerLeave() {
+        if (!state.isPointerDown && state.clickAnchorCell) {
+          state.hoverCell = null;
+          state.activePath = [state.clickAnchorCell];
+          renderSvgOverlay();
+        }
+      }
+
+      /* ===================================================================
+         11. PUZZLE COMPLETION & MODALS
+      =================================================================== */
+      async function handlePuzzleCompleted() {
+        state.isCompleted = true;
+        stopTimer();
+        playWinSound();
+
+        const mode = getCurrentMode();
+        const wordCount = state.placedWords.length;
+        const score = calculateScore(state.elapsedSeconds, state.hintsUsed, wordCount);
+
+        state.lastResult = {
+          id: null,
+          score,
+          timeSeconds: state.elapsedSeconds,
+          hintsUsed: state.hintsUsed,
+          mode,
+          wordCount
+        };
+
+        // Populate Win Modal
+        const modeLabel = mode === 'standard' ? 'Bộ chuẩn (8 từ)' : `Bộ tùy chỉnh (${wordCount} từ)`;
+        el.winModeSubtitle.textContent = `Bạn đã hoàn thành ${modeLabel}`;
+        el.winScoreValue.textContent = `${score}`;
+        el.winTimeValue.textContent = formatTime(state.elapsedSeconds);
+        el.winHintsValue.textContent = `${state.hintsUsed} lần`;
+        el.winRankValue.textContent = '...';
+
+        state.leaderboardTab = mode;
+        el.winModal.classList.remove('hidden');
+
+        if (state.player.name) {
+          el.winInlineNameBox.classList.add('hidden');
+          el.winSaveStatus.textContent = 'Đang lưu thành tích lên bảng xếp hạng...';
+          await submitScoreToLeaderboard(state.lastResult);
+          refreshWinModalRank();
+        } else {
+          // If player skipped setting a name earlier, allow quick inline naming
+          el.winInlineNameBox.classList.remove('hidden');
+          el.winInlineNameInput.value = '';
+          el.winSaveStatus.textContent = 'Nhập tên ở trên để ghi danh lên bảng xếp hạng.';
+          setTimeout(() => el.winInlineNameInput.focus(), 60);
+        }
+      }
+
+      function triggerHint() {
+        if (state.isCompleted) return;
+        const unfound = state.placedWords.filter(w => !w.found);
+        if (unfound.length === 0) return;
+
+        if (!state.timerRunning) startTimer();
+
+        state.hintsUsed += 1;
+        updateProgressUI();
+        playHintSound();
+
+        const chosen = unfound[Math.floor(Math.random() * unfound.length)];
+        const startCell = chosen.cells[0];
+
+        el.boardGrid.querySelectorAll('.hint-pulse').forEach(node => node.classList.remove('hint-pulse'));
+        if (state.hintTimeoutId) clearTimeout(state.hintTimeoutId);
+
+        const targetEl = el.boardGrid.querySelector(
+          `.grid-cell[data-r="${startCell.r}"][data-c="${startCell.c}"]`
+        );
+        if (targetEl) {
+          void targetEl.offsetWidth;
+          targetEl.classList.add('hint-pulse');
+          state.hintTimeoutId = setTimeout(() => {
+            targetEl.classList.remove('hint-pulse');
+          }, 2600);
+        }
+      }
+
+      /* --- Welcome / Rename Modal --- */
+      function renderEmojiPicker() {
+        el.emojiPicker.innerHTML = '';
+        EMOJI_OPTIONS.forEach((emoji) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          const isSelected = emoji === state.selectedEmojiDraft;
+          btn.className = isSelected
+            ? 'h-9 rounded-xl bg-[#eff6ff] border-2 border-[#3b82f6] text-lg flex items-center justify-center transition cursor-pointer'
+            : 'h-9 rounded-xl bg-[#f8fafc] border border-[#e2e8f0] hover:border-[#cbd5e1] text-lg flex items-center justify-center transition cursor-pointer';
+          btn.textContent = emoji;
+          btn.addEventListener('click', () => {
+            state.selectedEmojiDraft = emoji;
+            renderEmojiPicker();
+          });
+          el.emojiPicker.appendChild(btn);
+        });
+      }
+
+      function openNameModal(isFirstWelcome = false) {
+        state.selectedEmojiDraft = state.player.avatar || '🧩';
+        renderEmojiPicker();
+        el.playerNameInput.value = state.player.name || '';
+        el.nameModalError.classList.add('hidden');
+
+        if (isFirstWelcome) {
+          el.nameModalTitle.textContent = 'Chào mừng đến Word Puzzle';
+          el.nameModalDesc.textContent = 'Đặt tên hiển thị của bạn để lưu thành tích và đua top cùng mọi người.';
+          el.btnNameSubmit.textContent = 'Bắt đầu chơi';
+          el.btnNameClose.classList.add('hidden');
+        } else {
+          el.nameModalTitle.textContent = 'Đổi tên người chơi';
+          el.nameModalDesc.textContent = 'Tên mới sẽ được dùng cho các lượt hoàn thành tiếp theo của bạn.';
+          el.btnNameSubmit.textContent = 'Lưu thay đổi';
+          el.btnNameClose.classList.remove('hidden');
+        }
+
+        el.nameModal.classList.remove('hidden');
+        setTimeout(() => el.playerNameInput.focus(), 50);
+      }
+
+      async function submitNameModal() {
+        const raw = el.playerNameInput.value.trim();
+        if (!raw) {
+          el.nameModalError.textContent = 'Vui lòng nhập tên hiển thị của bạn.';
+          el.nameModalError.classList.remove('hidden');
+          return;
+        }
+        el.nameModalError.classList.add('hidden');
+        el.nameModal.classList.add('hidden');
+        await savePlayerProfile(raw, state.selectedEmojiDraft);
+        showToast(`Xin chào ${state.player.avatar} ${state.player.name}!`);
+        if (!state.isCompleted && !state.timerRunning) {
+          startTimer();
+        }
+      }
+
+      /* --- Edit Words Modal --- */
+      function openEditModal() {
+        el.wordsTextarea.value = state.words.join('\n');
+        el.modalError.classList.add('hidden');
+        el.editModal.classList.remove('hidden');
+        setTimeout(() => el.wordsTextarea.focus(), 40);
+      }
+
+      function closeEditModal() {
+        el.editModal.classList.add('hidden');
+      }
+
+      function applyCustomWords() {
+        const raw = el.wordsTextarea.value || '';
+        const tokens = raw
+          .split(/[\n,]+/)
+          .map(s => s.replace(/[^a-zA-Z]/g, '').toUpperCase())
+          .filter(Boolean);
+
+        const unique = Array.from(new Set(tokens));
+
+        if (unique.length === 0) {
+          el.modalError.textContent = 'Vui lòng nhập ít nhất 1 từ tiếng Anh (chữ cái A–Z).';
+          el.modalError.classList.remove('hidden');
+          return;
+        }
+
+        const invalidLength = unique.find(w => w.length < 2 || w.length > 16);
+        if (invalidLength) {
+          el.modalError.textContent = `Từ "${invalidLength}" cần có độ dài từ 2 đến 16 chữ cái.`;
+          el.modalError.classList.remove('hidden');
+          return;
+        }
+
+        if (unique.length > 20) {
+          el.modalError.textContent = 'Vui lòng nhập tối đa 20 từ để lưới chữ luôn dễ nhìn.';
+          el.modalError.classList.remove('hidden');
+          return;
+        }
+
+        state.words = unique;
+        closeEditModal();
+        generatePuzzle(state.words, true);
+      }
+
+      /* ===================================================================
+         12. EVENT BINDING & BOOTSTRAP
+      =================================================================== */
+      function bindEvents() {
+        // Unified mouse + touch pointer events on board
+        el.boardStage.addEventListener('pointerdown', onBoardPointerDown);
+        window.addEventListener('pointermove', onBoardPointerMove);
+        window.addEventListener('pointerup', onBoardPointerUp);
+        window.addEventListener('pointercancel', onBoardPointerUp);
+        el.boardStage.addEventListener('pointerleave', onBoardPointerLeave);
+
+        // Header controls
+        el.btnPlayerProfile.addEventListener('click', () => openNameModal(false));
+
+        el.btnSoundToggle.addEventListener('click', () => {
+          state.soundEnabled = !state.soundEnabled;
+          updateSoundButtonUI();
+          showToast(state.soundEnabled ? 'Đã bật âm thanh' : 'Đã tắt âm thanh');
+        });
+
+        el.btnShareLink.addEventListener('click', () => {
+          const url = getShareableUrl();
+          const ok = copyTextToClipboard(url);
+          showToast(ok ? 'Đã sao chép liên kết trò chơi!' : 'Không thể sao chép liên kết.');
+        });
+
+        // Grid action buttons
+        el.btnHint.addEventListener('click', triggerHint);
+        el.btnEditWords.addEventListener('click', openEditModal);
+        el.btnNewPuzzle.addEventListener('click', () => generatePuzzle(state.words, true));
+
+        // Leaderboard tabs & Top 20 modal
+        el.tabLbStandard.addEventListener('click', () => {
+          state.leaderboardTab = 'standard';
+          renderLeaderboard();
+        });
+        el.tabLbCustom.addEventListener('click', () => {
+          state.leaderboardTab = 'custom';
+          renderLeaderboard();
+        });
+        el.btnOpenTop20.addEventListener('click', () => {
+          renderTop20ModalList();
+          el.top20Modal.classList.remove('hidden');
+        });
+        el.btnTop20Close.addEventListener('click', () => el.top20Modal.classList.add('hidden'));
+        el.top20Modal.addEventListener('click', (e) => {
+          if (e.target === el.top20Modal) el.top20Modal.classList.add('hidden');
+        });
+
+        // Name modal events
+        el.btnNameSubmit.addEventListener('click', submitNameModal);
+        el.playerNameInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') submitNameModal();
+        });
+        el.btnNameClose.addEventListener('click', () => el.nameModal.classList.add('hidden'));
+        el.nameModal.addEventListener('click', (e) => {
+          if (e.target === el.nameModal && !el.btnNameClose.classList.contains('hidden')) {
+            el.nameModal.classList.add('hidden');
+          }
+        });
+
+        // Edit words modal events
+        el.btnModalClose.addEventListener('click', closeEditModal);
+        el.btnModalCancel.addEventListener('click', closeEditModal);
+        el.btnModalApply.addEventListener('click', applyCustomWords);
+        el.btnModalDefault.addEventListener('click', () => {
+          el.wordsTextarea.value = DEFAULT_WORDS.join('\n');
+          el.modalError.classList.add('hidden');
+        });
+        el.editModal.addEventListener('click', (e) => {
+          if (e.target === el.editModal) closeEditModal();
+        });
+
+        // Win modal events
+        el.btnWinClose.addEventListener('click', () => el.winModal.classList.add('hidden'));
+        el.btnWinReplay.addEventListener('click', () => {
+          el.winModal.classList.add('hidden');
+          generatePuzzle(state.words, true);
+        });
+        el.btnWinSaveName.addEventListener('click', async () => {
+          const name = el.winInlineNameInput.value.trim();
+          if (!name || !state.lastResult) return;
+          await savePlayerProfile(name, state.player.avatar);
+          el.winInlineNameBox.classList.add('hidden');
+          el.winSaveStatus.textContent = 'Đang lưu thành tích...';
+          await submitScoreToLeaderboard(state.lastResult);
+          refreshWinModalRank();
+        });
+        el.btnWinShare.addEventListener('click', () => {
+          if (!state.lastResult) return;
+          const modeText = state.lastResult.mode === 'standard'
+            ? 'Bộ chuẩn (8 từ)'
+            : `Bộ tùy chỉnh (${state.lastResult.wordCount} từ)`;
+          const rankText = el.winRankValue.textContent && el.winRankValue.textContent !== '—'
+            ? ` (Hạng ${el.winRankValue.textContent})`
+            : '';
+          const url = getShareableUrl();
+          const shareMsg = `🧩 ${state.player.name || 'Tôi'} vừa hoàn thành Word Puzzle - ${modeText} với ${state.lastResult.score} điểm trong ${formatTime(state.lastResult.timeSeconds)}${rankText}! Chơi cùng tại: ${url}`;
+          const ok = copyTextToClipboard(shareMsg);
+          showToast(ok ? 'Đã sao chép thành tích & liên kết!' : 'Không thể sao chép nội dung.');
+        });
+        el.winModal.addEventListener('click', (e) => {
+          if (e.target === el.winModal) el.winModal.classList.add('hidden');
+        });
+
+        // Escape key closes open secondary modals or cancels click-anchor
+        window.addEventListener('keydown', (e) => {
+          if (e.key !== 'Escape') return;
+          if (!el.editModal.classList.contains('hidden')) {
+            closeEditModal();
+          } else if (!el.top20Modal.classList.contains('hidden')) {
+            el.top20Modal.classList.add('hidden');
+          } else if (!el.winModal.classList.contains('hidden')) {
+            el.winModal.classList.add('hidden');
+          } else if (!el.nameModal.classList.contains('hidden') && !el.btnNameClose.classList.contains('hidden')) {
+            el.nameModal.classList.add('hidden');
+          } else if (state.clickAnchorCell) {
+            state.clickAnchorCell = null;
+            state.activePath = [];
+            renderSvgOverlay();
+          }
+        });
+      }
+
+      // Initialize application on page load
+      window.addEventListener('load', () => {
+        updateSoundButtonUI();
+        bindEvents();
+        // Generate initial board immediately (timer starts once player profile is ready)
+        generatePuzzle(state.words, false);
+        initFirebaseAndProfile();
+      });
+    })();
+  </script>
+</body>
+</html>
